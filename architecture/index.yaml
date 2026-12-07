@@ -64,10 +64,10 @@ files:
     see_also: ["event-driven.md", "cloudflare-job-scheduling.md", "../stack-ref/jobs/", "../code-conventions/logging.md"]
 
   - file: stripe-account-migration.md
-    description: "Stripe account migration without cutover DDL, example tables and saved fields, account-scoped billing bindings, subscription and invoice history, staged renewal handoff and idempotent fulfillment"
+    description: "Stripe account migration without cutover DDL, example tables and saved fields, payment SDK readiness and backup, staged cutover and verification, invoice history and live-only fulfillment"
     status: complete
-    use_when: ["Stripe account migration", "Stripe Billing migration", "Stripe customer copy", "subscription cutover", "Stripe Price mapping"]
-    questions_answered: ["How do I prepare the schema for a Stripe account migration?", "How do source invoices remain linked after recreating subscriptions?", "How should new checkout, renewals and webhook retries be handled during cutover?"]
+    use_when: ["Stripe account migration", "Stripe Billing migration", "Stripe customer copy", "subscription cutover", "Stripe Price mapping", "payment SDK migration workflow", "live-only Stripe fulfillment"]
+    questions_answered: ["How do I prepare the schema for a Stripe account migration?", "How do source invoices remain linked after recreating subscriptions?", "How should the payment SDK analyze, back up, apply and verify a migration?", "How does production reject Stripe test payments before granting access?"]
     see_also: ["../stack-ref/payments/stripe.md", "database-migrations.md", "webhook-patterns.md", "../code-conventions/database.md"]
 
   - file: database-migrations.md

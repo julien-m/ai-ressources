@@ -3,7 +3,7 @@ domains:
     description: "SaaS architecture patterns: auth flows (OAuth2/OIDC/JWT/MFA), multi-tenant isolation, rate limiting, webhooks, event-driven/CQRS, caching, background jobs, Cloudflare job scheduling and container actor pooling, database migrations, Stripe account migration, a reusable architecture example template, and a provider-neutral guided navigation contract."
     status: complete
     file_count: 13
-    last_reviewed: 2026-11-18
+    last_reviewed: 2026-12-07
 
   conventions:
     description: "Transversal conventions (not code-specific): diagram formats, naming rules, authority hierarchy, and technical writing."
