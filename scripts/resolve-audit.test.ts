@@ -14,6 +14,8 @@ describe("audit source routing", () => {
     expect(new Set(names).size).toBe(names.length);
     expect(names.indexOf("database.md")).toBeLessThan(names.indexOf("ecto.md"));
     expect(names).toContain("general.md");
+    expect(names).toContain("database-validation-guide.md");
+    expect(names).toContain("database-reference-model.md");
     expect(names).not.toContain("prisma.md");
     expect(result.sources.stack.map((p) => p.split("/").pop())).toEqual(["postgres.md"]);
     expect(result.deltas).toEqual(["ecto"]);
