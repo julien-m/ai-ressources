@@ -135,12 +135,14 @@ files:
     see_also: ["architecture.md", "../architecture/multi-tenant.md", "../architecture/database-migrations.md", "database-validation-guide.md", "database-reference-model.md"]
 
   - file: database-validation-guide.md
+    audit_targets: {database: []}
     description: "Human-led database schema validation workflow from scenarios and ownership to a versioned model, target-engine audit evidence, diagram verification and a reusable reference record"
     use_when: ["database schema validation", "schema review walkthrough", "schema verification evidence", "Schemity diagram review", "validation de schéma"]
     questions_answered: ["How do we validate a database schema with its owner?", "What evidence belongs in a reusable schema reference?"]
     see_also: ["database.md", "database-reference-model.md"]
 
   - file: database-reference-model.md
+    audit_targets: {database: []}
     description: "Generic PostgreSQL approval model with normalized ownership, business events, notification delivery, terminal-state dates and separate retention policies"
     use_when: ["reference database schema", "database reference model", "worked database design example", "modèle de base de référence"]
     questions_answered: ["How can a schema distinguish business history from technical delivery history?", "How does a worked model map to validation checks?"]
