@@ -54,6 +54,11 @@ extends: [internationalization]
 - Layout parents must control alignment, child spacing, padding and external separation using product/platform tokens or deliberate native defaults. Ordinary controls must use layout flow or constraints, without manual coordinate placement or per-child spacing repairs.
 - Read [mandatory layout and spacing rules](../design/tokens/spacing.md#mandatory-layout-containers-in-product-code) before implementing UI; apply its platform adaptations and check [UI review rules](../design/quality/ui-rules.md#layout--overlap) before delivery.
 
+#### Shared UI controls and source-level fixes
+- Screens, blocks, reusable components, and demos must import the project's existing controls, such as buttons, radio groups, and fields. Do not recreate an equivalent control in consumer markup, JSX, or CSS. If a variant is missing, extend or compose the shared control and preserve its semantics, accessibility, and keyboard behavior.
+- Fix behavior, accessibility, and intrinsic appearance in the reusable component's source. Demos supply fixtures, display states, and own their surrounding presentation, including preview padding.
+- In review, identify the shared import actually used and verify the corrected behavior in at least one consumer outside the catalogue. A demo-only fix does not satisfy this check.
+
 ### 5. Naming
 - **Variables**: descriptive names, no single-letter names outside tiny loops. Booleans read naturally: `isActive`, `hasCredits`, `canRetry`, `shouldNotify`
 - **Functions**: action verbs (`getUserById`, `createInvoice`). Avoid vague names: `handle`, `process`, `doStuff`
