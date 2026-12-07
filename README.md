@@ -114,6 +114,8 @@ This is an agent loading and review requirement; it does not install a runtime c
 
 ### Data Model Planning and Review
 
+Follow [the database schema validation guide](code-conventions/database-validation-guide.md) for a review sequence and evidence record. Read [the approval database reference model](code-conventions/database-reference-model.md) for a worked PostgreSQL example.
+
 - Read [database conventions](code-conventions/database.md) before the first model plan or schema review: field usage, cardinalities, exhaustive closed sets, transitions, database constraints, query/index patterns, retention and verification are required plan inputs.
 - Prefer normalized parent references, immutable versions and reusable SQL views; justify every copied identifier or snapshot. Preserve tenant isolation through enforced ownership paths and use bound parameters with prepared-query reuse where supported.
 - Apply the [evidence-based plan review gate](code-conventions/database.md#01-evidence-based-plan-review-gate): cite concrete design evidence for each applicable convention, justify exceptions and non-applicability, and block data-model approval on missing or contradictory decisions. A file-read acknowledgment cannot pass the review; implementation tests remain a later phase.
