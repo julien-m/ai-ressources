@@ -66,12 +66,15 @@ At the renewal boundary, verify that `sub_old` will skip the period starting on 
 ```mermaid
 flowchart LR
     A[Deploy schema and dual account support] --> B[Backfill source and verify destination bindings]
-    B --> C[Rehearse and reconcile a pilot cohort]
-    C --> D{Ready for cutover}
-    D -->|Yes| E[Switch routing for new checkout]
-    D -->|No| F[Hold routing and reconcile]
-    E --> G[Hand off renewals per subscription]
-    G --> H[Reconcile both accounts and retain history]
+    B --> C[Analyze and validate the migration plan]
+    C --> D{Plan ready}
+    D -->|No| E[Hold routing and resolve findings]
+    D -->|Yes| F[Create and verify backup]
+    F --> G[Apply and verify pilot]
+    G --> H{Pilot verified}
+    H -->|No| E
+    H -->|Yes| I[Switch new checkout and migrate remaining cohorts]
+    I --> J[Verify both accounts and retain history]
 ```
 
 1. **Deploy and backfill ahead of the cutover.** Apply additive migrations, populate source-account bindings and verify them against existing subscriptions, invoices and purchases. Deploy readers and workers that can use both contexts. Enumerate in-flight sessions, payment retries, open invoices, credits, discount rules and any schedules that affect future billing. Read [expand and contract](database-migrations.md#3-zero-downtime-migrations-expandcontract).
@@ -82,11 +85,41 @@ flowchart LR
 
 If a batch fails, pause it and inspect both accounts before retrying. For new purchases, revert routing only after confirming that the source is ready and accounting for already-created destination sessions. For a particular renewal, verify whether the destination has scheduled, invoiced or collected it and whether the source can still charge. Choose either cancellation before a charge, continuation, or an explicit correction with reconciliation based on observed provider state.
 
+## Payment SDK migration workflow
+
+Expose the migration as a server-side billing use case in the application's payment SDK. The use case coordinates the Stripe adapter, the billing repository and the backup store. The adapter handles provider calls and translates Stripe objects into internal types. Keep the workflow available to an authorized operator or job, with separate methods and durable results for each phase. The method names below describe the application API.
+
+| Method | Behavior and result |
+|---|---|
+| `analyzeMigration(scope)` | Read both accounts and internal billing records. Return account-level findings and one entry for every source subscription in the requested scope. Classify each entry as `ready`, `exception` or `blocked`. Include its source and destination references where known, the observed billing state, the planned handoff and any reason, action, owner and due date. A ready entry has verified mappings and a safe handoff plan. An exception has a defined disposition and stays outside automated renewals until revalidated. A blocked entry lacks information or a safe disposition. Failures to read part of the scope make the report incomplete. |
+| `validateMigration(report, resolution)` | Reconcile inventory counts, check the report's freshness, validate the named exceptions and freeze the eligible cohort, account contexts and cutoff. Return a versioned plan or explicit blocking reasons. An incomplete report, unresolved global blocker, blocked entry or unclassified subscription prevents validation for that scope. Resolve a blocked entry or document and approve its exclusion as an exception. Revalidate a subscription before adding it to a later cohort. |
+| `backupMigration(plan)` | Produce a consistent, recovery-readable snapshot of affected internal mappings, routing, subscription and invoice references, open work and operation state. Include the Stripe exports or verified references needed to reconcile both accounts, plus a manifest with plan version, scope, capture time, counts and integrity checks. Use restricted, encrypted storage and a defined retention policy. Verify that the snapshot can be read and restored in isolation before accepting it. Exclude raw card or bank credentials and runtime secrets. Return a backup receipt tied to the plan and cohort. |
+| `applyMigration(plan, backupReceipt)` | Require a current validated plan and verified backup for the same scope. Check for changes before each batch, pause on drift or uncertainty, and process the pilot before expanding to further cohorts. Record one durable operation per Stripe mutation, including its context, idempotency key and observed result. Resume from those checkpoints and reconcile uncertain outcomes before retrying. Leave exceptions in their recorded disposition. Return the execution results by subscription. |
+| `verifyMigration(plan, execution)` | Read both Stripe accounts and compare them with internal billing records and the pre-cutover snapshot. Return `verified`, `awaiting_evidence` or `failed` per subscription, with expected versus observed values and concrete follow-up actions. Preserve excluded exceptions in the report. Keep this method read-only with respect to Stripe and billing state so operators can rerun it as evidence becomes available. |
+
+Before making provider calls, reserve the handoff atomically. Allow only one active handoff per source context and source subscription, and deduplicate retries by source subscription within its context and renewal period. Store the selected destination and stable operation identity with that reservation. Concurrent workers for the same handoff reuse the recorded operation or wait for its result. Block a competing plan with a different destination or renewal timestamp until the active handoff is reconciled. Keep provider calls outside the database transaction. Update checkout routing with a conditional write against the expected route version so a stale plan cannot overwrite a newer cutover.
+
+Before returning a ready report, collect the following evidence.
+
+- `checkDestination(context)` verifies the destination account, production configuration, enabled payment methods and payout readiness. Compare retry rules, portal and invoicing settings, statement descriptor and payment-method domains where used. Read provider data where available and record operator evidence for settings checked in the Dashboard. Treat missing evidence for applicable checks as unresolved. Read [Stripe’s destination settings checklist](https://support.stripe.com/questions/checklist-for-recreating-settings-in-a-new-stripe-account), [statement descriptor settings](https://docs.stripe.com/get-started/account/statement-descriptors) and [payment-method domain registration](https://docs.stripe.com/payments/payment-methods/pmd-registration).
+- `reconcileCustomerCopy(scope)` compares the copy report with subscription, customer and default payment-method mappings. Recheck customers, payment methods and subscriptions changed after the initial copy before freezing each cohort. Record non-transferable methods, missing mandates or required customer authentication as exceptions with a follow-up. For SEPA, verify the creditor identifier and mandate eligibility. Read [Stripe’s copy and payment-method requirements](https://docs.stripe.com/get-started/data-migrations/pan-copy-self-serve?copy-method=full).
+- `checkSourceOperations(context)` reports outstanding invoices, refunds, disputes and reconciliation work. Keep the source account available for this work. Reconcile each account's amounts and currency separately, including fees, refunds and payouts. Read [Stripe’s account-closing implications](https://support.stripe.com/questions/close-a-stripe-account) and [payout reconciliation](https://docs.stripe.com/reports/payout-reconciliation).
+
+For a renewal, verify that the source skipped the period assigned to the destination, the destination collected the expected amount and currency when payment was due, the original invoice remains accessible in the source context, and customer access is consistent. Include renewals with an actual payment due in the pilot. An early report remains `awaiting_evidence` if the first payment is scheduled or still processing. Proceed beyond the pilot only after observing its first due collections and resolving discrepancies. Report completion only when all selected subscriptions are verified and all skipped items are accounted for. Restoring local data requires reconciling the live Stripe objects first because a backup cannot undo provider-side writes or payments.
+
 ## Events and one-time purchases
 
 - Verify each event with its endpoint-specific signing secret over the raw request body. Bind the verified endpoint or provider context to the configured account and environment. Resolve objects with that context and the supported event API version. Keep a durable inbox deduplicated on `(context_id, event_id)` and acknowledge after durable acceptance. Retain enough information to retry with the correct account and reconcile events delivered out of order. Read [Stripe’s webhook guidance](https://docs.stripe.com/webhooks) and [the webhook pattern](webhook-patterns.md).
 - Use a durable operation identity and persist the intended account and request before creating an external object. Retry the same request with its Stripe idempotency key when appropriate. Reconcile uncertain outcomes before retrying after the provider’s idempotency retention window or switching accounts. Read [Stripe’s idempotent requests](https://docs.stripe.com/api/idempotent_requests).
 - A paid renewal updates the billing state of an existing subscription. For a one-time credit purchase, resolve the expected quantity from the internal purchase and verify settlement in its bound Stripe context. Deduplicate the business effect independently of webhook delivery. For example, insert a unique grant keyed by the internal purchase or purchase line and increment any materialized balance atomically in the same transaction only when the grant was inserted. Replayed or distinct events for the same purchase therefore produce one grant. Define reversal and reconciliation behavior for refunds and disputes. Read [Stripe Checkout fulfillment guidance](https://docs.stripe.com/checkout/fulfillment).
+
+### Production fulfillment
+
+Stripe test cards simulate payment with sandbox credentials. The application's production policy must also reject sandbox evidence before granting a subscription, credit or paid feature. Read [Stripe’s test-card rules](https://docs.stripe.com/testing) and [mode-specific API keys](https://docs.stripe.com/keys).
+
+1. **Validate configuration at startup.** Bind each approved Stripe account and environment in trusted server configuration. Pair the live server key, the live publishable key when used, and the live endpoint signing secret with that context. Keep sandbox credentials, endpoints and test entitlement data separate. Select the account from the persisted order or trusted routing configuration. Reject mixed or unknown configuration.
+2. **Authenticate and scope payment evidence.** Verify webhook signatures and accept only events with `livemode = true` on production fulfillment endpoints. Retrieve the payment, Checkout Session or invoice server-side under the order's bound Stripe account and environment. Require live mode on the retrieved objects that expose it. Validate the stable internal order or renewal reference, the account-scoped customer, the intended price or items, and the expected total and currency. Record and reject mode or context mismatches before creating any paid entitlement.
+3. **Verify collection before fulfillment.** Use the authoritative Stripe state for the configured collection flow. A successful redirect, a completed Checkout Session or an invoice creation event does not establish collected funds. Keep asynchronous payments pending until Stripe confirms success. A zero-amount or trial event may appear as paid, so verify the expected positive payment and collection evidence for a purchase that requires funds. Handle intentional trials, zero-cost orders and approved offline payments through explicit business policies. Apply the same server check to webhook and redirect paths, with one idempotent entitlement write. Read [Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment) and [Checkout Session payment status](https://docs.stripe.com/api/checkout/sessions/object#checkout_session_object-payment_status).
 
 ## Acceptance checks
 
@@ -97,5 +130,9 @@ If a batch fails, pause it and inspect both accounts before retrying. For new pu
 | Mapping incomplete or destination API times out | The affected operation stays pending reconciliation. Retries keep the original context and can be reconciled before another creation attempt. |
 | Replayed or out-of-order event | The worker resolves the correct account, preserves current billing state and grants a paid one-time purchase only once. |
 | Customer cannot be charged automatically | The case appears in the remediation cohort, with the state and next action recorded before switching its renewal. |
+| Missing backup, incomplete report or changed source data | Execution stops before the next provider mutation and returns the blocking reason. A local restore rehearsal verifies the backup for the selected scope. |
+| Concurrent migration workers or stale checkout route | Competing workers and a resumed worker produce one handoff for the source subscription. A route update against an outdated version is rejected. |
+| Scheduled destination invoice or delayed payment | Migration verification stays pending until due collection is observed. Paid access follows the verified payment state and the product's existing grace-period policy. |
+| Production receives sandbox, wrong-account or unpaid evidence | Controlled integration tests assert that production writes no paid access or credit grant. A verified live payment for the expected account and order grants access once, including on repeated delivery. Run scenario tests in a sandbox or isolated harness and validate actual production rollouts against authorized live transactions. |
 
 Before adopting this reference, decide the exact offer and customer cardinalities, supported account and payment types, system of record, renewal cutoff rules and expected reconciliation totals. Verify the migrated schema and failure cases on the deployed engine. Read [the data-model review contract](../code-conventions/database.md#0-required-before-planning-or-reviewing-a-data-model).
